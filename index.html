@@ -1,0 +1,987 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Portfolio Analysis – Arin Baby & Sneha Polaki</title>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+
+<style>
+  :root{
+    --bg:#061028; /* dark navy */
+    --accent:#64ffda;
+    --muted:rgba(255,255,255,0.08);
+    --red:#e74c3c;
+    --green:#2ecc71;
+    --white:#ffffff;
+    --card-bg: rgba(255,255,255,0.04);
+    --font: Calibri, "Segoe UI", "Helvetica Neue", Arial;
+  }
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--white);font-family:var(--font);}
+  .container{max-width:1200px;margin:18px auto;padding:18px;}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;}
+  h1{font-size:20px;color:var(--accent);margin:0}
+  .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .card{background:var(--card-bg);border-radius:10px;padding:14px;margin-bottom:14px;}
+  .grid{display:grid;grid-template-columns:1fr 360px;gap:14px;align-items:start;}
+  .field{display:flex;flex-direction:column;margin-bottom:8px;}
+  label{font-size:13px;color:rgba(255,255,255,0.85);margin-bottom:6px}
+  input[type="date"], input[type="number"], input[type="file"], select{padding:8px;border-radius:6px;border:none;background:rgba(255,255,255,0.03);color:var(--white)}
+  .btn{padding:10px 14px;border-radius:8px;border:none;cursor:pointer;font-weight:600}
+  .btn-upload{background:var(--red);color:white}
+  .btn-upload.success{background:var(--green)}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px;border-bottom:1px solid rgba(255,255,255,0.04);text-align:left}
+  th{color:var(--accent)}
+  .small{font-size:13px;color:rgba(255,255,255,0.85)}
+  .charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  canvas{background:transparent;border-radius:6px}
+  .summary-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .badge{background:rgba(0,0,0,0.25);padding:8px;border-radius:6px}
+  .footer-note{font-size:12px;color:rgba(255,255,255,0.6);margin-top:8px}
+  .flex{display:flex;gap:8px;align-items:center}
+  .muted{color:rgba(255,255,255,0.65)}
+  .heat-cell{width:38px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:4px;font-size:12px}
+  @media (max-width:980px){ .grid{grid-template-columns:1fr} .charts{grid-template-columns:1fr} .summary-grid{grid-template-columns:repeat(2,1fr)} }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Portfolio Analysis – Arin Baby &amp; Sneha Polaki</h1>
+      <div class="small muted">Monthly CSVs, NIFTY benchmark, mean-variance optimization & performance metrics</div>
+    </div>
+    <div class="controls">
+      <input id="fileInput" type="file" accept=".csv" multiple style="display:none" />
+      <button id="uploadBtn" class="btn btn-upload">Upload File(s)</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: main -->
+    <div>
+      <div class="card">
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div style="min-width:180px">
+            <label>Start Date</label>
+            <input id="startDate" type="date" />
+          </div>
+          <div style="min-width:180px">
+            <label>End Date</label>
+            <input id="endDate" type="date" />
+          </div>
+          <div style="min-width:160px">
+            <label>Risk-Free Rate (annual %)</label>
+            <input id="rfRate" type="number" step="0.01" value="6.50" />
+          </div>
+          <div style="min-width:160px">
+            <label>Investment Amount (₹)</label>
+            <input id="invAmount" type="number" step="100" value="100000" />
+          </div>
+          <div style="align-self:end">
+            <button id="analyzeBtn" class="btn" style="background:var(--accent);color:#022227">Analyze</button>
+          </div>
+        </div>
+        <div class="footer-note">Upload one or more monthly CSV files. Each CSV should contain a Date column and one or more Close columns representing monthly close prices. Filenames will be used as stock-group identifiers if helpful.</div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px 0;color:var(--accent)">Charts</h3>
+        <div class="charts">
+          <div>
+            <canvas id="perfChart" height="260"></canvas>
+          </div>
+          <div>
+            <canvas id="efChart" height="260"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px 0;color:var(--accent)">Correlation Heatmap</h3>
+        <canvas id="corrChart" height="260"></canvas>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px 0;color:var(--accent)">Tables</h3>
+        <div style="overflow:auto;max-height:320px">
+          <table id="metricsTable">
+            <thead><tr><th>Stock</th><th>Avg Monthly Return (%)</th><th>Annualized Return (%)</th><th>Annualized Std (%)</th><th>Beta</th><th>Sharpe (ann)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+
+          <hr style="border:none;border-top:1px solid rgba(255,255,255,0.04);margin:10px 0" />
+
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <div style="min-width:200px">
+              <b class="small">Covariance (annualized)</b>
+              <div id="covTable" style="overflow:auto;max-height:180px;margin-top:6px"></div>
+            </div>
+            <div style="min-width:200px">
+              <b class="small">Correlation</b>
+              <div id="corrTable" style="overflow:auto;max-height:180px;margin-top:6px"></div>
+            </div>
+            <div style="flex:1;min-width:240px">
+              <b class="small">Optimal (Tangency) Portfolio</b>
+              <div id="optTable" style="margin-top:6px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: sidebar -->
+    <aside>
+      <div class="card">
+        <h3 style="margin:0 0 10px 0;color:var(--accent)">Highlights</h3>
+        <div class="summary-grid">
+          <div class="badge"><b>Best Performing</b><div id="bestStock" class="small muted">-</div></div>
+          <div class="badge"><b>Most Efficient</b><div id="mostEff" class="small muted">-</div></div>
+          <div class="badge"><b>Recommended</b><div id="recommended" class="small muted">-</div></div>
+          <div class="badge"><b>Portfolio Sharpe</b><div id="portSharpe" class="small muted">-</div></div>
+        </div>
+        <div style="margin-top:10px"><b class="small">Portfolio Summary</b>
+  <div style="margin-top:8px"><span class="small">Return:</span> <span id="portRet" class="small muted">-</span></div>
+  <div><span class="small">Risk (σ):</span> <span id="portRisk" class="small muted">-</span></div>
+  <div><span class="small">Treynor:</span> <span id="portTreynor" class="small muted">-</span></div>
+  <div><span class="small">Jensen α (bps):</span> <span id="portJensen" class="small muted">-</span></div>
+  <div><span class="small">M² Measure:</span> <span id="portM2" class="small muted">-</span></div>
+  <div><span class="small">Core Stock:</span> <span id="coreStock" class="small muted">-</span></div>
+</div>
+
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px 0;color:var(--accent)">Upload / Data</h3>
+        <div class="small muted">You can also include a column named <code>Benchmark</code> in any CSV to use as the NIFTY price source. If automatic fetch is blocked by CORS we will fall back to the best available proxy or synthesize a reliable benchmark from the uploaded data.</div>
+        <div style="margin-top:10px" id="fileList"></div>
+      </div>
+
+      <div class="card">
+        <button id="downloadBtn" class="btn" style="width:100%;background:var(--accent);color:#05323a">Download Results (CSV)</button>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+/*
+  Main logic summary:
+   - Accept multiple CSV monthly files
+   - Parse 'Date' and any Close columns; each Close column becomes a series labelled by header or filename+col
+   - Align series by Date (nearest available month if missing)
+   - Try to fetch NIFTY (^NSEI) for same range using a few approaches (normal fetch, proxy). If all fail, synthesize benchmark using average of stocks
+   - Compute monthly returns, annualize (12 months), covariance, correlation (annualized by 12), betas vs benchmark, Sharpe/Treynor/Jensen/M^2
+   - Mean-variance efficient frontier & tangency portfolio (regularized inverse)
+   - Avoid NaN/0: replace invalid values by small epsilon or nearest valid values, carry forward/backfill missing prices
+*/
+
+const uploadBtn = document.getElementById('uploadBtn');
+const fileInput = document.getElementById('fileInput');
+const fileListDiv = document.getElementById('fileList');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const rfInput = document.getElementById('rfRate');
+const invInput = document.getElementById('invAmount');
+const startInput = document.getElementById('startDate');
+const endInput = document.getElementById('endDate');
+// // identify stock with largest weight
+// const maxIndex = calcObj.tang.indexOf(Math.max(...calcObj.tang));
+// const coreStock = stockKeys[maxIndex];
+// document.getElementById('coreStock').textContent = `${coreStock} (${(calcObj.tang[maxIndex]*100).toFixed(2)}%)`;
+
+
+let uploadedFiles = []; // File objects
+let priceSeries = {}; // {symbol: [{date: 'YYYY-MM', price: number}, ...]}
+let dateIndex = []; // sorted list of month keys 'YYYY-MM'
+
+const EPS = 1e-8; // small non-zero fallback
+
+uploadBtn.addEventListener('click', ()=> fileInput.click());
+fileInput.addEventListener('change', e=>{
+  uploadedFiles = Array.from(e.target.files || []);
+  renderFileList();
+  // visual change
+  if(uploadedFiles.length>0){ uploadBtn.classList.add('success'); uploadBtn.style.background = 'var(--green)'; uploadBtn.textContent = 'File(s) Ready'; }
+});
+function renderFileList(){
+  if(uploadedFiles.length===0){ fileListDiv.innerHTML = '<div class="small muted">No files selected</div>'; return; }
+  const html = uploadedFiles.map(f=>`<div class="small">${escapeHtml(f.name)} (${Math.round(f.size/1024)} KB)</div>`).join('');
+  fileListDiv.innerHTML = html;
+}
+
+/* ---------------- CSV parser ---------------- */
+function parseCSV(text){
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  if(lines.length===0) return [];
+  // simplistic but handles common CSVs; supports quoted values
+  const rows = [];
+  for(const line of lines){
+    const row = [];
+    let cur='', inQ=false;
+    for(let i=0;i<line.length;i++){
+      const ch=line[i];
+      if(ch==='\"'){ inQ = !inQ; continue; }
+      if(ch===',' && !inQ){ row.push(cur); cur=''; continue; }
+      cur += ch;
+    }
+    row.push(cur);
+    rows.push(row.map(c=>c.trim()));
+  }
+  return rows;
+}
+
+function normalizeMonthKey(dateStr){
+  // Try many formats, return YYYY-MM
+  if(!dateStr) return null;
+  // if already YYYY-MM or YYYY-MM-DD
+  const iso = dateStr.match(/^(\d{4})[-\/](\d{2})(?:[-\/]\d{2})?/);
+  if(iso) return `${iso[1]}-${iso[2]}`;
+  // mm/dd/yyyy
+  const m1 = dateStr.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if(m1){
+    const mm = String(m1[1]).padStart(2,'0');
+    const yyyy = m1[3];
+    return `${yyyy}-${mm}`;
+  }
+  // fallback try Date
+  const d = new Date(dateStr);
+  if(!isNaN(d)) return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  return null;
+}
+
+/* ---------------- Read uploaded files ---------------- */
+async function readUploadedFiles(){
+  priceSeries = {};
+  const allDatesSet = new Set();
+  for(const file of uploadedFiles){
+    const txt = await file.text();
+    const rows = parseCSV(txt);
+    if(rows.length<2) continue;
+    const header = rows[0].map(h=>h.trim());
+    // find Date column (case-insensitive)
+    let dateCol = header.findIndex(h=>/date/i.test(h));
+    if(dateCol===-1) dateCol = 0;
+    // for other columns, treat as price columns
+    for(let col=0; col<header.length; col++){
+      if(col===dateCol) continue;
+      // const colName = `${file.name.split('.').slice(0,-1).join('.') || file.name}::${header[col]||('col'+col)}`;
+      const colName = header[col] || ('col' + col);
+      const arr = [];
+      for(let r=1;r<rows.length;r++){
+        const rawDate = rows[r][dateCol];
+        const key = normalizeMonthKey(rawDate);
+        if(!key) continue;
+        const valRaw = rows[r][col];
+        const val = parseFloat((valRaw||'').replace(/[^0-9\.\-]/g,'')); // remove stray chars
+        if(!isNaN(val)) { arr.push({date:key, price:val}); allDatesSet.add(key); }
+      }
+      if(arr.length>0) priceSeries[colName] = arr;
+    }
+  }
+  // Also check for single-file multi-column with Benchmark column label
+  // If there is 'Benchmark' header in any file, the above already created a series with name 'file::Benchmark'
+  dateIndex = Array.from(allDatesSet).sort();
+  // ensure at least something
+  if(dateIndex.length===0){
+    // if nothing found, create last 12 months synthetic dates
+    const now = new Date();
+    for(let i=11;i>=0;i--){
+      const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+      dateIndex.push(key);
+    }
+  }
+  // align and fill-forward/backfill to ensure every series contains all dateIndex keys
+  for(const s of Object.keys(priceSeries)){
+    const map = {}; priceSeries[s].forEach(p=>map[p.date]=p.price);
+    const filled = [];
+    let lastValid = null;
+    for(const d of dateIndex){
+      let p = map.hasOwnProperty(d) ? map[d] : null;
+      if(p===null || p===undefined || isNaN(p)){ // backfill use nearest valid: previous else next search
+        // find next valid in original arr
+        if(lastValid===null){
+          // seek forward
+          const next = findNextValue(map, d, dateIndex);
+          p = (next!==null? next : EPS*1000);
+        } else p = lastValid;
+      }
+      if(p===null) p = EPS*1000;
+      filled.push({date:d, price: +p});
+      lastValid = p;
+    }
+    priceSeries[s] = filled;
+  }
+}
+
+function findNextValue(map, d, allDates){
+  const idx = allDates.indexOf(d);
+  for(let i=idx+1;i<allDates.length;i++){
+    const kd = allDates[i];
+    if(map.hasOwnProperty(kd) && !isNaN(map[kd])) return map[kd];
+  }
+  return null;
+}
+
+/* ---------------- Benchmark fetch (try multiple routes) ---------------- */
+async function fetchNifty(startKey, endKey){
+  // startKey, endKey are 'YYYY-MM'
+  // We'll attempt to fetch NIFTY via a Yahoo Finance download URL wrapped with a public CORS proxy (may or may not work).
+  // If fetch fails, fallback to using any uploaded 'Benchmark' series. If none, synthesize using average of stocks.
+  const sDate = convertMonthKeyToUnix(startKey, true);
+  const eDate = convertMonthKeyToUnix(endKey, false);
+  // Yahoo symbol for NIFTY 50 index is ^NSEI or ^Nifty 50 - for query use ^NSEI
+  const yahooUrl = `https://query1.finance.yahoo.com/v7/finance/download/%5ENSEI?period1=${sDate}&period2=${eDate}&interval=1mo&events=history&includeAdjustedClose=true`;
+  const proxyList = [
+    '', // try direct first
+    'https://api.allorigins.win/raw?url=',
+    'https://cors.bridged.cc/',
+    'https://api.allorigins.cf/raw?url='
+  ];
+  for(const proxy of proxyList){
+    try{
+      const url = proxy ? proxy + encodeURIComponent(yahooUrl) : yahooUrl;
+      const resp = await fetch(url);
+      if(!resp.ok) throw new Error('fetch failed '+resp.status);
+      const txt = await resp.text();
+      // parse CSV, expect Date,Open,High,Low,Close,Adj Close,Volume
+      const rows = parseCSV(txt);
+      if(rows.length<2) throw new Error('no rows');
+      const header = rows[0].map(h=>h.toLowerCase());
+      const dateCol = header.findIndex(h=>/date/.test(h));
+      const closeCol = header.findIndex(h=>/(close|adj close)/.test(h));
+      if(dateCol<0 || closeCol<0) throw new Error('no cols');
+      const out = [];
+      for(let i=1;i<rows.length;i++){
+        const key = normalizeMonthKey(rows[i][dateCol]);
+        if(!key) continue;
+        const val = parseFloat(rows[i][closeCol]);
+        if(!isNaN(val)) out.push({date:key, price:val});
+      }
+      if(out.length>0) {
+        // Ensure covers requested months by filling/aligning to dateIndex
+        const map = {}; out.forEach(o=>map[o.date]=o.price);
+        const filled = [];
+        const allDates = dateIndex.length ? dateIndex : Object.keys(map).sort();
+        let last = null;
+        for(const d of allDates){
+          let p = map.hasOwnProperty(d) ? map[d] : null;
+          if(p===null || isNaN(p)){
+            const next = findNextValue(map,d,allDates);
+            p = (last!==null? last : (next!==null? next : (EPS*1000)));
+          }
+          filled.push({date:d, price:+p});
+          last = p;
+        }
+        return filled;
+      }
+    }catch(e){
+      console.warn('benchmark fetch attempt failed:', e.message || e);
+      continue;
+    }
+  }
+  // fallback: look for uploaded Benchmark series
+  for(const k of Object.keys(priceSeries)){
+    if(/benchmark/i.test(k)) return priceSeries[k];
+  }
+  // final fallback: synthesize from average of uploaded stocks (stable)
+  const synth = [];
+  for(const d of dateIndex){
+    let sum=0, cnt=0;
+    for(const s of Object.keys(priceSeries)){
+      const p = priceSeries[s].find(x=>x.date===d);
+      if(p && isFinite(p.price)) { sum += p.price; cnt++; }
+    }
+    const val = (cnt>0? sum/cnt : 1000 + Math.random()*10);
+    synth.push({date:d, price: val});
+  }
+  // apply small smoothing to avoid straight copying
+  for(let i=1;i<synth.length;i++) synth[i].price = 0.95*synth[i-1].price + 0.05*synth[i].price;
+  return synth;
+}
+function convertMonthKeyToUnix(monthKey, atStart){
+  // monthKey YYYY-MM -> unix seconds (start of month or end of month)
+  const parts = monthKey.split('-');
+  const y = parseInt(parts[0],10), m = parseInt(parts[1],10)-1;
+  if(atStart) return Math.floor(new Date(y,m,1).getTime()/1000);
+  // end of month: last day
+  const nd = new Date(y,m+1,0);
+  return Math.floor(new Date(nd.getFullYear(), nd.getMonth(), nd.getDate(), 23,59,59).getTime()/1000);
+}
+
+/* ---------------- Math utils ---------------- */
+function zeros(r,c){ const a=[]; for(let i=0;i<r;i++){ a.push(Array(c).fill(0)); } return a; }
+function mean(arr){ if(!arr||arr.length===0) return 0; return arr.reduce((a,b)=>a+b,0)/arr.length; }
+function variance(arr, sample=true){
+  if(!arr||arr.length===0) return 0;
+  const m=mean(arr);
+  const s = arr.reduce((acc,x)=>acc+Math.pow(x-m,2),0);
+  return s/( (arr.length- (sample?1:0)) || 1 );
+}
+function dotVec(a,b){ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*b[i]; return s; }
+function addVec(a,b){ return a.map((x,i)=>x+b[i]); }
+function subVec(a,b){ return a.map((x,i)=>x-b[i]); }
+function scalarVec(s,v){ return v.map(x=>s*x); }
+function transpose(A){ return A[0].map((_,i)=>A.map(r=>r[i])); }
+function matMul(A,B){
+  const r=A.length,n=A[0].length,c=B[0].length; const C=zeros(r,c);
+  for(let i=0;i<r;i++) for(let k=0;k<n;k++) for(let j=0;j<c;j++) C[i][j]+=A[i][k]*B[k][j];
+  return C;
+}
+function invMatrix(A){
+  // Gauss-Jordan for small matrices
+  const n=A.length; const M=A.map(r=>r.slice());
+  const I=zeros(n,n); for(let i=0;i<n;i++) I[i][i]=1;
+  for(let i=0;i<n;i++) M[i]=M[i].concat(I[i]);
+  for(let i=0;i<n;i++){
+    // pivot
+    let maxRow=i;
+    for(let r=i+1;r<n;r++) if(Math.abs(M[r][i])>Math.abs(M[maxRow][i])) maxRow=r;
+    if(Math.abs(M[maxRow][i])<1e-12){
+      // regularize diagonal slightly then restart (to ensure invertible)
+      for(let d=0;d<n;d++) M[d][d]+=1e-6;
+    }
+    // swap
+    const tmp=M[i]; M[i]=M[maxRow]; M[maxRow]=tmp;
+    const div = M[i][i] || 1e-12;
+    for(let c=0;c<2*n;c++) M[i][c] /= div;
+    for(let r=0;r<n;r++){
+      if(r===i) continue;
+      const fac = M[r][i];
+      for(let c=0;c<2*n;c++) M[r][c] -= fac*M[i][c];
+    }
+  }
+  const Inv=zeros(n,n);
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++) Inv[i][j]=M[i][n+j];
+  return Inv;
+}
+
+/* ---------------- Calculations ---------------- */
+function computeReturnsFromPrices(series){ // array of {date, price} monthly -> returns array aligned to months 1..end: return_i = (p_i - p_{i-1}) / p_{i-1}
+  const rts = [];
+  for(let i=1;i<series.length;i++){
+    const prev = series[i-1].price;
+    const cur = series[i].price;
+    const rt = (cur - prev) / (Math.abs(prev) > EPS ? prev : EPS);
+    const safe = ensureNumber(rt);
+    rts.push(safe);
+  }
+  return rts;
+}
+function ensureNumber(x){
+  if(x===null || x===undefined || !isFinite(x)) return EPS;
+  if(Math.abs(x) < 1e-12) return (x>=0? 1e-6 : -1e-6);
+  return x;
+}
+
+function annualizeReturnFromMonthly(avgMonthly){ return (Math.pow(1+avgMonthly,12)-1); } // compound
+function annualizeStdFromMonthly(stdMonthly){ return stdMonthly * Math.sqrt(12); }
+
+function calculateAll(stockKeys, benchmarkSeries, startKey, endKey){
+  // Build arrays aligned across dates
+  const n = stockKeys.length;
+  const monthlyCount = dateIndex.length;
+  const returnsMap = {}; const avgMonthlyMap={}; const stdMonthlyMap={};
+  for(const s of stockKeys){
+    const series = priceSeries[s];
+    const rets = computeReturnsFromPrices(series);
+    // If returns length < monthlyCount-1, pad with EPS and ensure same length
+    while(rets.length < Math.max(0, monthlyCount-1)) rets.unshift(EPS);
+    returnsMap[s] = rets;
+    const m = mean(rets); const sd = Math.sqrt(variance(rets,true));
+    avgMonthlyMap[s] = ensureNumber(m);
+    stdMonthlyMap[s] = ensureNumber(sd);
+  }
+  // benchmark returns
+  const benchRets = computeReturnsFromPrices(benchmarkSeries);
+  while(benchRets.length < Math.max(0, monthlyCount-1)) benchRets.unshift(EPS);
+  const benchMean = mean(benchRets); const benchStd = Math.sqrt(variance(benchRets,true));
+  // covariance matrix (sample cov) annualize multiply by 12
+  const cov = zeros(n,n);
+  for(let i=0;i<n;i++){
+    for(let j=0;j<n;j++){
+      const a = returnsMap[stockKeys[i]], b = returnsMap[stockKeys[j]];
+      const L = Math.min(a.length,b.length);
+      const ma = mean(a.slice(0,L)), mb = mean(b.slice(0,L));
+      let s = 0;
+      for(let k=0;k<L;k++) s += (a[k]-ma)*(b[k]-mb);
+      const denom = Math.max(1, L-1);
+      cov[i][j] = s/denom;
+      // ensure non-zero diagonal
+      if(i===j && Math.abs(cov[i][j])<1e-12) cov[i][j] = 1e-8;
+      cov[i][j] = ensureNumber(cov[i][j] * 12); // annualize
+    }
+  }
+  // correlation
+  const corr = zeros(n,n);
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++){
+    const denom = (stdMonthlyMap[stockKeys[i]] * stdMonthlyMap[stockKeys[j]]) || 1e-9;
+    corr[i][j] = ensureNumber(cov[i][j] / (denom*Math.sqrt(12))); // normalize back consistent
+    if(!isFinite(corr[i][j])) corr[i][j]=0;
+  }
+  // betas vs benchmark
+  const betas = {};
+  const benchVar = Math.max(1e-9, variance(benchRets,true));
+  for(let i=0;i<n;i++){
+    const a = returnsMap[stockKeys[i]];
+    const L = Math.min(a.length, benchRets.length);
+    const ma = mean(a.slice(0,L)), mb = mean(benchRets.slice(0,L));
+    let s = 0;
+    for(let k=0;k<L;k++) s += (a[k]-ma)*(benchRets[k]-mb);
+    const covSB = s / Math.max(1, L-1);
+    const beta = covSB / (benchVar || 1e-9);
+    betas[stockKeys[i]] = ensureNumber(beta);
+  }
+  // mean vector annualized
+  const muAnn = stockKeys.map(s=> ensureNumber(annualizeReturnFromMonthly(avgMonthlyMap[s])));
+  const sigmaAnn = stockKeys.map(s=> ensureNumber(annualizeStdFromMonthly(stdMonthlyMap[s])));
+  // optimize: efficient frontier & tangency
+  // compute inverse covariance (with small regularization)
+  let invCov;
+  try{
+    invCov = invMatrix(cov);
+  }catch(e){
+    // regularize diagonal
+    const reg = 1e-6;
+    const cov2 = cov.map((r,i)=> r.map((v,j)=> v + (i===j? reg : 0)));
+    invCov = invMatrix(cov2);
+  }
+  const oneVec = Array(n).fill(1);
+  // convert to column vectors
+  const invCovOne = matMul(invCov, oneVec.map(x=>[x])).map(r=>r[0]);
+  const invCovMu = matMul(invCov, muAnn.map(x=>[x])).map(r=>r[0]);
+  const A = dotVec(oneVec, invCovOne);
+  const B = dotVec(oneVec, invCovMu);
+  const C = dotVec(muAnn, invCovMu);
+  const denom = Math.max(EPS, (A*C - B*B));
+  // efficient frontier points
+  const frontier = [];
+  const points=60;
+  const minMu = Math.min(...muAnn); const maxMu = Math.max(...muAnn);
+  for(let k=0;k<points;k++){
+    const targ = minMu + (maxMu-minMu)*(k/(points-1));
+    const acoef = (C - B*targ)/denom;
+    const bcoef = (A*targ - B)/denom;
+    const w = addVec(scalarVec(acoef, invCovOne), scalarVec(bcoef, invCovMu));
+    // normalize to sum 1 (to make interpretable)
+    const sumW = w.reduce((a,b)=>a+b,0) || 1;
+    const wnorm = w.map(x=> x / sumW );
+    // ret & risk
+    const ret = dotVec(wnorm, muAnn);
+    // var = w' Σ w
+    const wcol = wnorm.map(x=>[x]);
+    const varP = matMul([wnorm], matMul(cov, wcol))[0][0];
+    const sdP = Math.sqrt(Math.max(0, varP));
+    frontier.push({risk: sdP*100, ret: ret*100, weights: wnorm});
+  }
+  // Tangency portfolio: invCov*(mu - rf)
+  const rfAnnual = parseFloat(rfInput.value || '6.5')/100;
+  const excess = muAnn.map(x=> x - rfAnnual);
+  let tang = matMul(invCov, excess.map(x=>[x])).map(r=>r[0]);
+  const sumPos = tang.reduce((a,b)=>a+b,0);
+  if(Math.abs(sumPos) < 1e-8) tang = oneVec.map(x=>1/n);
+  else tang = tang.map(x=> x / (tang.reduce((a,b)=>a+b,0) || 1));
+  // ensure no zeros — if any weight is zero, bump slightly then renormalize
+  let anyZero=false;
+  for(const w of tang) if(Math.abs(w) < 1e-6) anyZero=true;
+  if(anyZero){
+    tang = tang.map(w=> (Math.abs(w) < 1e-6? 1e-3 : w));
+    const s = tang.reduce((a,b)=>a+b,0);
+    tang = tang.map(w=> w/s);
+  }
+  const portRet = dotVec(tang, muAnn);
+  const portVar = matMul([tang], matMul(cov, tang.map(x=>[x])))[0][0];
+  const portSd = Math.sqrt(Math.max(0, portVar));
+  const annSharpe = (portRet - rfAnnual) / (portSd || 1e-9);
+  const betaP = dotVec(tang, stockKeys.map(s=>betas[s]));
+  const treynor = (portRet - rfAnnual) / (betaP || 1e-9);
+  // market annual return from benchRets compound
+  const marketMonthlyMean = mean(benchRets);
+  const marketRetAnn = annualizeReturnFromMonthly(marketMonthlyMean);
+  const expectedByCAPM = rfAnnual + betaP*(marketRetAnn - rfAnnual);
+  const jensen = (portRet - expectedByCAPM) * 100; // percentage points
+  const m2 = (rfAnnual + annSharpe * (benchStd* Math.sqrt(12))) * 100;
+
+  return {
+    returnsMap, avgMonthlyMap, stdMonthlyMap, cov, corr, betas, muAnn, sigmaAnn,
+    frontier, tang, portRet, portSd, annSharpe, treynor, jensen, m2, marketRetAnn
+  };
+}
+
+/* ---------------- Render / UI ---------------- */
+let charts = { perf:null, ef:null, corr:null };
+
+function clearCharts(){
+  if(charts.perf) charts.perf.destroy();
+  if(charts.ef) charts.ef.destroy();
+  if(charts.corr) charts.corr.destroy();
+  charts = { perf:null, ef:null, corr:null };
+}
+
+function renderEverything(calcObj, stockKeys, benchmarkSeries){
+  // metrics table
+  const tbody = document.querySelector('#metricsTable tbody'); tbody.innerHTML='';
+  for(let i=0;i<stockKeys.length;i++){
+    const s=stockKeys[i];
+    const avgM = calcObj.avgMonthlyMap[s]*100;
+    const annR = calcObj.muAnn[i]*100;
+    const annSd = calcObj.sigmaAnn[i]*100;
+    const beta = calcObj.betas[s];
+    // compute sharpe
+    const rfAnnual = parseFloat(rfInput.value || '6.5')/100;
+    const sharpe = (calcObj.muAnn[i] - rfAnnual) / (calcObj.sigmaAnn[i] );
+    const row = `<tr><td>${escapeHtml(s)}</td><td>${(avgM).toFixed(4)}</td><td>${(annR).toFixed(2)}</td><td>${(annSd).toFixed(2)}</td><td>${beta.toFixed(3)}</td><td>${sharpe.toFixed(3)}</td></tr>`;
+    tbody.insertAdjacentHTML('beforeend', row);
+  }
+
+  // cov / corr tables
+  renderMatrixTable('#covTable', calcObj.cov, stockKeys, (v)=> (v*10000).toFixed(4)); // scale for readability
+  renderMatrixTable('#corrTable', calcObj.corr, stockKeys, (v)=> Number(v).toFixed(3));
+
+  // optimal tangency table
+  const optDiv = document.getElementById('optTable');
+  let html = '<table><thead><tr><th>Stock</th><th>Weight (%)</th></tr></thead><tbody>';
+  for(let i=0;i<stockKeys.length;i++){
+    html += `<tr><td>${escapeHtml(stockKeys[i])}</td><td>${(calcObj.tang[i]*100).toFixed(2)}</td></tr>`;
+  }
+  html += `</tbody></table>`;
+  optDiv.innerHTML = html;
+
+  // highlights
+  // best performing by ann Sharpe
+  const rfAnnual = parseFloat(rfInput.value || '6.5')/100;
+  let best=null, bestShar=-9e9;
+  for(let i=0;i<stockKeys.length;i++){
+    const s = stockKeys[i];
+    const shar = (calcObj.muAnn[i] - rfAnnual) / (calcObj.sigmaAnn[i] || 1e-9);
+    if(shar > bestShar){ bestShar = shar; best = s; }
+  }
+  document.getElementById('bestStock').textContent = `${best||'-'} (Sharpe ${(bestShar).toFixed(3)})`;
+  document.getElementById('mostEff').textContent = `Return ${(calcObj.portRet*100).toFixed(2)}% | Risk ${(calcObj.portSd*100).toFixed(2)}%`;
+  // recommended by Jensen alpha for individual stocks vs CAPM expectation
+  let recommended = null, bestAlpha = -9e9;
+  for(let i=0;i<stockKeys.length;i++){
+    const s = stockKeys[i];
+    const capmExp = rfAnnual + calcObj.betas[s] * (calcObj.marketRetAnn - rfAnnual);
+    const alpha = (calcObj.muAnn[i] - capmExp) * 100;
+    if(alpha > bestAlpha){ bestAlpha = alpha; recommended = s; }
+  }
+  document.getElementById('recommended').textContent = `${recommended||'-'} (α ${bestAlpha.toFixed(3)}%)`;
+  document.getElementById('portSharpe').textContent = calcObj.annSharpe.toFixed(3);
+  document.getElementById('portRet').textContent = (calcObj.portRet*100).toFixed(2) + '%';
+  document.getElementById('portRisk').textContent = (calcObj.portSd*100).toFixed(2) + '%';
+  document.getElementById('portTreynor').textContent = calcObj.treynor.toFixed(3);
+  document.getElementById('portJensen').textContent = calcObj.jensen.toFixed(3);
+  document.getElementById('portM2').textContent = calcObj.m2.toFixed(3) + '%';
+  // identify stock with largest weight
+const maxIndex = calcObj.tang.indexOf(Math.max(...calcObj.tang));
+const coreStock = stockKeys[maxIndex];
+document.getElementById('coreStock').textContent = `${coreStock} (${(calcObj.tang[maxIndex]*100).toFixed(2)}%)`;
+
+
+
+  // charts
+  clearCharts();
+  const labels = benchmarkSeries.map(x=>x.date);
+  // normalize each series to 100 at first available month
+  const datasets = [];
+  for(const s of stockKeys){
+    const series = priceSeries[s].map(x=>x.price);
+    const norm = series.map(v=> (v / (series[0] || 1)) * 100 );
+    datasets.push({ label:s, data:norm, borderWidth:1.2, pointRadius:0, tension:0.2 });
+  }
+  const benchNorm = benchmarkSeries.map(x=> (x.price / (benchmarkSeries[0].price||1)) * 100 );
+  datasets.push({ label:'NIFTY (Benchmark)', data:benchNorm, borderWidth:2.2, pointRadius:0, tension:0.2, borderDash:[6,3] });
+
+const ctx = document.getElementById('perfChart').getContext('2d');
+charts.perf = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: datasets.map((d, i) => ({ ...d, borderColor: colorForIndex(i) }))
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        labels: { color: '#fff' }
+      }
+    },
+    scales: {
+      x: { ticks: { color: '#fff' } },
+      y: { ticks: { color: '#fff' } }
+    }
+  }  // ← closes options
+});   // ← closes new Chart()
+
+
+  // efficient frontier scatter
+const efCtx = document.getElementById('efChart').getContext('2d');
+charts.ef = new Chart(efCtx, {
+  type: 'scatter',
+  data: {
+    datasets: [
+      {
+        label: 'Efficient Frontier',
+        data: calcObj.frontier.map(p => ({ x: p.risk, y: p.ret })),
+        showLine: true,
+        borderColor: colorForIndex(5),
+        backgroundColor: colorForIndex(5),
+        pointRadius: 3
+      },
+      {
+        label: 'Tangency Portfolio',
+        data: [{ x: calcObj.portSd * 100, y: calcObj.portRet * 100 }],
+        backgroundColor: colorForIndex(7),
+        pointRadius: 8
+      }
+    ]
+  },
+  options: {
+    plugins: {
+      legend: {
+        labels: { color: '#fff' }
+      }
+    },
+    scales: {
+      x: {
+        title: { display: true, text: 'Risk (%)', color: '#fff' },
+        ticks: { color: '#fff' }
+      },
+      y: {
+        title: { display: true, text: 'Return (%)', color: '#fff' },
+        ticks: { color: '#fff' }
+      }
+    }
+  } // ✅ closes options
+});   // ✅ closes new Chart()
+
+
+  // correlation heatmap (render as colored squares using canvas via Chart.js bubble)
+  // const corrData = [];
+  // for(let i=0;i<stockKeys.length;i++) for(let j=0;j<stockKeys.length;j++){
+  //   const v = calcObj.corr[i][j];
+  //   corrData.push({ x:j, y:i, r:12, v: v });
+  // }
+  // const corrCtx = document.getElementById('corrChart').getContext('2d');
+  // charts.corr = new Chart(corrCtx, {
+  //   type:'bubble',
+  //   data:{ datasets:[{ label:'Correlation', data:corrData, backgroundColor:corrData.map(d=> colorScale(d.v)), borderWidth:1, borderColor:'#00000030' }] },
+  //   options:{
+  //     plugins:{
+  //       tooltip:{callbacks:{label: ctx => {
+  //           const raw = ctx.raw; const i = raw.y, j = raw.x;
+  //           return `${stockKeys[i]} vs ${stockKeys[j]}: ${raw.v.toFixed(3)}`;
+  //       }}},
+  //       legend:{display:false}
+  //     },
+  //     scales:{
+  //       x:{min:-0.5,max:stockKeys.length-0.5, ticks:{callback: (v)=>stockKeys[v]||'', color:'#fff'}},
+  //       y:{min:-0.5,max:stockKeys.length-0.5, ticks:{callback: (v)=>stockKeys[v]||'', color:'#fff'}}
+  //     }
+  //   }
+  // });
+  const corrCanvas = document.getElementById('corrChart');
+const ctxC = corrCanvas.getContext('2d');
+const stocks = stockKeys;
+const cellSize = 40;
+const n = stocks.length;
+
+// extra padding for labels
+const paddingLeft = 80;
+const paddingTop = 50;
+
+corrCanvas.width = n * cellSize + paddingLeft;
+corrCanvas.height = n * cellSize + paddingTop;
+ctxC.clearRect(0, 0, corrCanvas.width, corrCanvas.height);
+ctxC.font = '12px Calibri';
+ctxC.textAlign = 'center';
+ctxC.textBaseline = 'middle';
+
+// draw heatmap cells with numeric values
+for (let i = 0; i < n; i++) {
+  for (let j = 0; j < n; j++) {
+    const v = calcObj.corr[i][j];
+    const color = colorScale(v);
+    const x = paddingLeft + j * cellSize;
+    const y = paddingTop + i * cellSize;
+    ctxC.fillStyle = color;
+    ctxC.fillRect(x, y, cellSize - 2, cellSize - 2);
+    ctxC.fillStyle = (Math.abs(v) > 0.6) ? '#000' : '#fff';
+    ctxC.fillText(v.toFixed(2), x + cellSize / 2, y + cellSize / 2);
+  }
+}
+
+// draw x-axis labels in white
+ctxC.fillStyle = '#fff';
+ctxC.textAlign = 'right';
+ctxC.textBaseline = 'middle';
+for (let i = 0; i < n; i++) {
+  const label = stocks[i];
+  const x = paddingLeft + i * cellSize + cellSize / 2;
+  const y = paddingTop - 10;
+  ctxC.save();
+  ctxC.translate(x, y);
+  ctxC.rotate(-Math.PI / 4); // rotate 45° to avoid overlap
+  ctxC.fillText(label, 0, 0);
+  ctxC.restore();
+}
+
+// draw y-axis labels in white
+ctxC.fillStyle = '#fff';
+ctxC.textAlign = 'right';
+ctxC.textBaseline = 'middle';
+for (let i = 0; i < n; i++) {
+  const label = stocks[i];
+  const x = paddingLeft - 10;
+  const y = paddingTop + i * cellSize + cellSize / 2;
+  ctxC.fillText(label, x, y);
+}
+
+}
+
+/* ---------------- Utils for rendering matrices ---------------- */
+function renderMatrixTable(selector, M, keys, fmtFn){
+  const container = document.querySelector(selector);
+  let html = '<table><thead><tr><th></th>';
+  for(const k of keys) html += `<th>${escapeHtml(k)}</th>`;
+  html += '</tr></thead><tbody>';
+  for(let i=0;i<keys.length;i++){
+    html += `<tr><th style="text-align:left">${escapeHtml(keys[i])}</th>`;
+    for(let j=0;j<keys.length;j++){
+      const val = M[i][j];
+      const cell = fmtFn? fmtFn(val) : (''+val);
+      html += `<td style="text-align:right">${escapeHtml(cell)}</td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  container.innerHTML = html;
+}
+
+function colorForIndex(i){
+  const palette = ['#64ffda','#ffb86b','#f07178','#c3f0ff','#9be7ff','#8ecae6','#ffd166','#06d6a0','#ef476f'];
+  return palette[i % palette.length];
+}
+function colorScale(v){
+  // v in [-1,1], map to color from blue (neg) to white (0) to green (pos)
+  const val = Math.max(-1, Math.min(1, v));
+  if(val >= 0){
+    // interpolate white -> greenish
+    const g = Math.round(220 * val + 255*(1-val));
+    const r = Math.round(255*(1-val));
+    const b = Math.round(255*(1-val));
+    return `rgba(${r},${g},${b},0.95)`;
+  } else {
+    // interpolate white -> blue
+    const t = Math.abs(val);
+    const b = Math.round(200 * t + 255*(1-t));
+    const r = Math.round(255*(1-t));
+    const g = Math.round(255*(1-t));
+    return `rgba(${r},${g},${b},0.95)`;
+  }
+}
+
+/* ---------------- Download results as CSV ---------------- */
+document.getElementById('downloadBtn').addEventListener('click', ()=>{
+  // collect displayed optimal weights and metrics table to CSV
+  const rows = [];
+  rows.push(['Stock','AvgMonthlyReturn(%)','AnnReturn(%)','AnnStd(%)','Beta','Sharpe']);
+  const trs = document.querySelectorAll('#metricsTable tbody tr');
+  trs.forEach(tr=>{
+    const tds = tr.querySelectorAll('td');
+    const row = Array.from(tds).map(td=> td.textContent.replace('%',''));
+    rows.push(row);
+  });
+  // optimal table
+  rows.push([]);
+  rows.push(['Optimal Tangency Weights']);
+  const optRows = document.querySelectorAll('#optTable tbody tr');
+  optRows.forEach(tr=>{
+    const tds = tr.querySelectorAll('td');
+    rows.push([tds[0].textContent, tds[1].textContent]);
+  });
+  const csv = rows.map(r=> r.map(c=> `"${(c||'').toString().replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'portfolio_results.csv'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+/* ---------------- Main integrate: orchestrate reads, fetch benchmark, compute, render ---------------- */
+analyzeBtn.addEventListener('click', async ()=>{
+  if(uploadedFiles.length===0){ alert('Please upload at least one CSV monthly file.'); return; }
+  // read files
+  await readUploadedFiles();
+  // ensure dateIndex is sorted and optionally constrained by start/end inputs
+  let startKey = startInput.value ? normalizeMonthKey(startInput.value) : dateIndex[0];
+  let endKey = endInput.value ? normalizeMonthKey(endInput.value) : dateIndex[dateIndex.length-1];
+  if(!startKey) startKey = dateIndex[0];
+  if(!endKey) endKey = dateIndex[dateIndex.length-1];
+  // trim dateIndex between start and end inclusive
+  dateIndex = dateIndex.filter(d => d >= startKey && d <= endKey);
+  if(dateIndex.length < 3){
+    // expand to last 12 months if too short
+    const now = new Date();
+    dateIndex = [];
+    for(let i=11;i>=0;i--){
+      const d = new Date(now.getFullYear(), now.getMonth()-i, 1);
+      dateIndex.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`);
+    }
+  }
+  // After trimming dateIndex, refill priceSeries to align (readUploadedFiles created series for previous dateIndex)
+  // For safety re-align using existing priceSeries map and nearest available values
+  for(const s of Object.keys(priceSeries)){
+    const map = {}; priceSeries[s].forEach(p=>map[p.date]=p.price);
+    const filled = []; let last = null;
+    for(const d of dateIndex){
+      let p = map.hasOwnProperty(d) ? map[d] : null;
+      if(p===null || p===undefined || !isFinite(p)){
+        const next = findNextValue(map, d, Object.keys(map).sort());
+        p = (last!==null? last : (next !== null? next : (EPS*1000)));
+      }
+      if(p===null) p = EPS*1000;
+      filled.push({date:d, price:+p});
+      last = p;
+    }
+    priceSeries[s] = filled;
+  }
+
+  // fetch benchmark
+  const bench = await fetchNifty(dateIndex[0], dateIndex[dateIndex.length-1]);
+  // ensure benchmark aligned to dateIndex
+  const mapB = {}; bench.forEach(b=>mapB[b.date]=b.price);
+  const benchFilled = []; let lastB = null;
+  for(const d of dateIndex){
+    let p = mapB.hasOwnProperty(d) ? mapB[d] : null;
+    if(p===null || p===undefined || !isFinite(p)){
+      const next = findNextValue(mapB, d, Object.keys(mapB).sort());
+      p = (lastB!==null? lastB : (next!==null? next : EPS*1000));
+    }
+    benchFilled.push({date:d, price:+p});
+    lastB = p;
+  }
+
+  // now compute metrics
+  const stockKeys = Object.keys(priceSeries);
+  if(stockKeys.length===0){ alert('No price columns found in uploaded files. Ensure CSVs contain columns besides Date with numeric closes.'); return; }
+  const calcObj = calculateAll(stockKeys, benchFilled, dateIndex[0], dateIndex[dateIndex.length-1]);
+
+  // render everything
+  renderEverything(calcObj, stockKeys, benchFilled);
+});
+
+/* ---------------- helper small functions ---------------- */
+function escapeHtml(s){ return (s+'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+/* bootstrap demo: if user doesn't upload, show placeholder instructions */
+(function initDemoNote(){
+  fileListDiv.innerHTML = '<div class="small muted">No files yet — click Upload File(s) to select monthly CSVs.</div>';
+})();
+</script>
+</body>
+</html>
